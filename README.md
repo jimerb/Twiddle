@@ -47,3 +47,4 @@ Full rules, strategy notes, and an explanation of the more subtle mechanics (lik
 ## License
 
 The original 1987 program and article belong to their original publisher. This port is shared for personal, educational, and nostalgic use.
+Magazine that inspired the game: https://archive.org/details/run-magazine-38/page/n77/mode/2up
