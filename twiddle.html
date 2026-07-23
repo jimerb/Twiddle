@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Twiddle</title>
+<style>
+  :root{
+    --bg:#0e2a1c;
+    --panel:#123a26;
+    --panel-2:#0b2418;
+    --board:#b9bcc4;
+    --grid:#5a6a8f;
+    --cell:#c3c6cd;
+    --cell-hi:#d9dbe0;
+    --ink:#e9f5ec;
+    --ink-dim:#8fb69d;
+    --gold:#ffd23f;
+    --red:#e03c31;
+    --blue:#2fa8e0;
+    --ok:#5ce07a;
+    --line:#1e5c3c;
+    --radius:10px;
+    --mono:"Consolas","SF Mono",Menlo,"DejaVu Sans Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;background:radial-gradient(circle at 50% 0%,#17402a,var(--bg) 70%);
+    color:var(--ink);font-family:var(--mono);
+    display:flex;flex-direction:column;align-items:center;
+    padding:18px 14px 40px;gap:16px;
+  }
+  h1{
+    margin:0;font-size:clamp(28px,6vw,46px);letter-spacing:.35em;
+    text-transform:uppercase;color:var(--gold);
+    text-shadow:0 0 18px rgba(255,210,63,.35),3px 3px 0 #7a4d00;
+  }
+  .sub{margin:-8px 0 0;color:var(--ink-dim);font-size:12px;letter-spacing:.18em;text-transform:uppercase}
+
+  button{
+    font-family:var(--mono);font-size:13px;letter-spacing:.06em;
+    background:var(--panel);color:var(--ink);border:2px solid var(--line);
+    border-radius:8px;padding:9px 14px;cursor:pointer;transition:.12s;
+  }
+  button:hover:not(:disabled){background:#1b5138;border-color:var(--gold);color:var(--gold)}
+  button:disabled{opacity:.4;cursor:default}
+  button.primary{background:var(--gold);color:#2a1a00;border-color:#ffe999;font-weight:bold}
+  button.primary:hover{background:#ffe066;color:#2a1a00}
+
+  /* ---------- layout ---------- */
+  .wrap{display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap;justify-content:center}
+  .panel{
+    background:linear-gradient(var(--panel),var(--panel-2));
+    border:2px solid var(--line);border-radius:var(--radius);padding:14px 16px;
+    box-shadow:0 8px 26px rgba(0,0,0,.45);
+  }
+  .side{width:250px;display:flex;flex-direction:column;gap:14px}
+
+  /* ---------- board ---------- */
+  .boardframe{
+    background:var(--board);border:4px solid #8f939c;border-radius:8px;padding:10px;
+    box-shadow:0 10px 34px rgba(0,0,0,.5);
+  }
+  .boardgrid{display:grid;gap:0;background:var(--grid);border:2px solid var(--grid)}
+  .cell{
+    position:relative;width:var(--cs);height:var(--cs);
+    background:var(--cell);border:1px solid var(--grid);
+    cursor:pointer;user-select:none;
+  }
+  .cell:hover{background:var(--cell-hi)}
+  .cell.sel{background:#fff3c4;box-shadow:inset 0 0 0 3px var(--gold)}
+  .cell.dest{background:#d6f0dc}
+  .cell.dest::after{
+    content:"";position:absolute;inset:0;margin:auto;width:26%;height:26%;
+    border-radius:50%;background:rgba(40,150,80,.35);
+  }
+  .cell.cap{background:#ffd9d5}
+  .cell.cap::after{background:rgba(200,40,30,.35)}
+
+  /* Home-row squares that haven't moved yet -- these are what block
+     that player's wraparound until every one of them has been touched. */
+  .cell.locked{box-shadow:inset 0 0 0 2px rgba(200,60,50,.55)}
+  .cell.locked-p2{box-shadow:inset 0 0 0 2px rgba(50,120,200,.55)}
+  .lockbadge{
+    position:absolute;top:1px;right:2px;font-size:11px;line-height:1;
+    filter:drop-shadow(0 0 2px #000) grayscale(.15);opacity:.85;pointer-events:none;
+  }
+  .cell.flash{animation:flash .5s ease-out}
+  @keyframes flash{from{background:#fff8d0}to{}}
+  .cell.reject{animation:shake .32s ease-in-out}
+  @keyframes shake{
+    0%,100%{transform:translateX(0)}
+    20%{transform:translateX(-6px)}
+    40%{transform:translateX(5px)}
+    60%{transform:translateX(-4px)}
+    80%{transform:translateX(3px)}
+  }
+  .cell.lastfrom{box-shadow:inset 0 0 0 2px rgba(90,110,160,.7)}
+
+  .arrow{position:absolute;fill:var(--gold);stroke:#a37a00;stroke-width:.6;transition:opacity .15s,filter .15s}
+  .piece{
+    position:absolute;inset:0;margin:auto;width:44%;height:44%;
+    transition:transform .12s;
+  }
+  .p1{background:var(--red);border:2px solid #ff8a80;box-shadow:0 0 10px rgba(224,60,49,.6)}
+  .p2{background:var(--blue);border:2px solid #a5e2ff;transform:rotate(45deg);box-shadow:0 0 10px rgba(47,168,224,.6)}
+  .cell:hover .piece{transform:scale(1.08)}
+  .cell:hover .p2{transform:rotate(45deg) scale(1.08)}
+
+  /* The arrows on a piece's own square are what let it move -- make that
+     connection visible: they glow on hover, and pulse once selected. */
+  .cell.mine:hover .arrow{filter:drop-shadow(0 0 5px #fff3c4)}
+  .cell.sel .arrow{filter:drop-shadow(0 0 7px #fff3c4);animation:arrowpulse 1s ease-in-out infinite}
+  @keyframes arrowpulse{0%,100%{opacity:1}50%{opacity:.55}}
+  #board.selecting .cell:not(.sel):not(.dest):not(.cap) .arrow{opacity:.3}
+
+  .lbl{
+    display:flex;align-items:center;justify-content:center;
+    color:var(--red);font-weight:bold;font-size:15px;
+    width:var(--cs);height:22px;
+  }
+  .lbl.row{width:22px;height:var(--cs)}
+  .boardrow{display:flex}
+
+  /* ---------- status ---------- */
+  .turnbox{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+  .chip{width:22px;height:22px;flex:0 0 auto}
+  .chip.p1{background:var(--red);border:2px solid #ff8a80}
+  .chip.p2{background:var(--blue);border:2px solid #a5e2ff;transform:rotate(45deg)}
+  .turnname{font-size:16px;font-weight:bold}
+  .pips{display:flex;gap:5px;margin:6px 0 2px}
+  .pip{width:14px;height:14px;background:var(--gold);border:1px solid #a37a00;border-radius:2px}
+  .pip.spent{background:transparent;border-color:#3d6a51}
+  .row{display:flex;justify-content:space-between;font-size:12px;color:var(--ink-dim);padding:3px 0}
+  .row b{color:var(--ink)}
+  h3{margin:0 0 8px;font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--gold)}
+  .log{height:150px;overflow-y:auto;font-size:12px;line-height:1.6;color:var(--ink-dim)}
+  .log div{border-bottom:1px solid rgba(255,255,255,.05);padding:1px 0}
+  .log b{color:var(--ink)}
+  .log .cap{color:#ff8a80}
+  .msg{min-height:20px;font-size:13px;color:var(--gold);margin-top:8px;text-align:center}
+  .msg.bad{color:#ff8a80;animation:msgpop .3s ease-out}
+  @keyframes msgpop{0%{transform:scale(1.12)}100%{transform:scale(1)}}
+
+  input[type=text]{
+    width:100%;font-family:var(--mono);font-size:15px;text-transform:uppercase;
+    background:#06170f;color:var(--gold);border:2px solid var(--line);
+    border-radius:6px;padding:8px;letter-spacing:.25em;text-align:center;
+  }
+  input[type=text]:focus{outline:none;border-color:var(--gold)}
+
+  /* ---------- modals ---------- */
+  .overlay{
+    position:fixed;inset:0;background:rgba(3,14,9,.86);backdrop-filter:blur(3px);
+    display:flex;align-items:center;justify-content:center;padding:20px;z-index:20;
+  }
+  .overlay[hidden]{display:none}
+  .modal{
+    background:linear-gradient(var(--panel),var(--panel-2));
+    border:2px solid var(--gold);border-radius:14px;padding:22px 26px;
+    max-width:720px;max-height:88vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.7);
+  }
+  .modal h2{margin:0 0 4px;color:var(--gold);letter-spacing:.2em;text-transform:uppercase;font-size:20px}
+  .modal p,.modal li{font-size:13.5px;line-height:1.7;color:#d5e8db}
+  .modal h4{color:var(--gold);margin:18px 0 4px;font-size:13px;letter-spacing:.12em;text-transform:uppercase}
+  .modal ul{padding-left:20px;margin:4px 0}
+  kbd{background:#06170f;border:1px solid var(--line);border-radius:4px;padding:1px 6px;color:var(--gold);font-size:12px}
+  .opt{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.07)}
+  .opt label{font-size:13px}
+  .opt small{display:block;color:var(--ink-dim);font-size:11px}
+  select{
+    font-family:var(--mono);font-size:13px;background:#06170f;color:var(--gold);
+    border:2px solid var(--line);border-radius:6px;padding:7px 9px;min-width:170px;
+  }
+  .actions{display:flex;gap:10px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
+  .win{text-align:center}
+  .win .big{font-size:30px;color:var(--gold);letter-spacing:.15em;margin:10px 0}
+  .credit{font-size:11px;color:var(--ink-dim);text-align:center;max-width:640px;line-height:1.6}
+  .legend{display:flex;gap:16px;font-size:12px;color:var(--ink-dim);align-items:center;justify-content:center;flex-wrap:wrap}
+  .legend span{display:flex;align-items:center;gap:6px}
+  .sq{width:13px;height:13px;display:inline-block}
+</style>
+</head>
+<body>
+
+<h1>Twiddle</h1>
+<p class="sub">Run Magazine &middot; February 1987 &middot; ported from Commodore&nbsp;128 BASIC&nbsp;7.0</p>
+
+<div class="wrap">
+  <div class="panel boardwrap">
+    <div class="boardframe"><div id="board"></div></div>
+    <div class="msg" id="msg"></div>
+  </div>
+
+  <div class="side">
+    <div class="panel">
+      <div class="turnbox"><div class="chip p1" id="turnchip"></div><div class="turnname" id="turnname">Player 1</div></div>
+      <div class="pips" id="pips"></div>
+      <div class="row"><span>Moves this turn</span><b id="movesleft">3 / 3</b></div>
+      <div class="row"><span><span class="sq p1" style="background:var(--red)"></span> Player 1 pieces</span><b id="np1">5</b></div>
+      <div class="row"><span><span class="sq p2" style="background:var(--blue)"></span> Player 2 pieces</span><b id="np2">5</b></div>
+      <div class="row"><span>Turns since capture</span><b id="mc">0</b></div>
+      <div style="margin-top:10px">
+        <input type="text" id="entry" placeholder="A2B2" maxlength="4" autocomplete="off" spellcheck="false">
+        <div style="font-size:11px;color:var(--ink-dim);text-align:center;margin-top:5px">type a move &amp; press <kbd>Enter</kbd> &mdash; or just click the board</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Move Log</h3>
+      <div class="log" id="log"></div>
+    </div>
+
+    <div class="panel" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+      <button id="btnHelp">? &nbsp;How to Play</button>
+      <button id="btnNew">New Game</button>
+      <button id="btnUndo">Undo Turn</button>
+      <button id="btnSound">Sound: On</button>
+    </div>
+  </div>
+</div>
+
+<div class="legend">
+  <span><i class="sq" style="background:var(--red)"></i> Player 1 (squares, top row)</span>
+  <span><i class="sq" style="background:var(--blue);transform:rotate(45deg)"></i> Player 2 (diamonds, bottom row)</span>
+  <span><i class="sq" style="background:var(--gold)"></i> arrows on a square = the only directions a piece there may move</span>
+  <span>&#128274; on a home-row square = hasn't moved yet, blocks that row's wraparound</span>
+</div>
+
+<!-- ============ SETUP ============ -->
+<div class="overlay" id="setup">
+  <div class="modal">
+    <h2>Game Setup</h2>
+    <p style="color:var(--ink-dim);margin-top:2px">Press <b>Start</b> for the standard 1987 game, or change the parameters &mdash; the same ones the original program let you poke into line 10.</p>
+
+    <div class="opt"><label>Board size<small>3&times;3 through 6&times;6 (variable <b>BD</b>)</small></label>
+      <select id="optBd"><option value="3">3 by 3</option><option value="4">4 by 4</option><option value="5" selected>5 by 5</option><option value="6">6 by 6</option></select></div>
+
+    <div class="opt"><label>Moves per turn<small>variable <b>NM</b></small></label>
+      <select id="optNm"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select></div>
+
+    <div class="opt"><label>Arrow rotation<small>when a piece leaves a square (variable <b>RR</b>)</small></label>
+      <select id="optRr"><option value="1" selected>1 rotation (clockwise)</option><option value="4">Random 1&ndash;4 rotations</option><option value="0">No rotation</option></select></div>
+
+    <div class="opt"><label>Allow immediate wraparound<small>top&harr;bottom before every piece has moved (variable <b>WF</b>)</small></label>
+      <select id="optWf"><option value="1" selected>No</option><option value="0">Yes</option></select></div>
+
+    <div class="opt"><label>Turns without a capture<small>before moves per turn increase (variable <b>TX</b>)</small></label>
+      <select id="optTx"><option value="9">9</option><option value="15" selected>15</option><option value="25">25</option><option value="99999">Never increase</option></select></div>
+
+    <div class="opt"><label>Player 2<small>hot-seat or play against the computer</small></label>
+      <select id="optAi"><option value="0" selected>Human (hot seat)</option><option value="1">Computer</option></select></div>
+
+    <div class="actions">
+      <button id="btnSetupHelp">How to Play</button>
+      <button class="primary" id="btnStart">Start Game</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ HELP ============ -->
+<div class="overlay" id="help" hidden>
+  <div class="modal">
+    <h2>How to Play Twiddle</h2>
+    <p><b>Goal:</b> capture every one of your opponent's pieces. Player&nbsp;1 is the red squares along the top row; Player&nbsp;2 is the blue diamonds along the bottom. Player&nbsp;1 moves first.</p>
+
+    <h4>Making a move</h4>
+    <ul>
+      <li><b>Click</b> one of your pieces, then click where it should go. Legal destinations light up green (red if a capture).</li>
+      <li>Or <b>type</b> the from/to squares, e.g. <kbd>A2B2</kbd>, and press Enter.</li>
+      <li>Click a selected piece again, or press <kbd>Esc</kbd>, to deselect.</li>
+    </ul>
+
+    <h4>The arrows are the rules</h4>
+    <ul>
+      <li>Every square carries one to four gold arrows. A piece may only leave a square in a direction that square's arrows point &mdash; and only one square at a time, horizontally or vertically. Never diagonally.</li>
+      <li>The arrows belong to the <i>square</i>, not to the piece. They are scattered randomly at the start of every game.</li>
+      <li>A move that would run off the grid <b>wraps around</b> to the opposite edge. An arrow pointing left from A1 on a 5&times;5 board takes you to A5.</li>
+    </ul>
+
+    <h4>Twiddling</h4>
+    <ul>
+      <li><b>When a piece leaves a square, that square's arrows rotate 90&deg; clockwise.</b> This is the heart of the game: every move you make rewrites the board behind you.</li>
+      <li>You may <b>spend a move in place</b> by selecting a piece and clicking the same square (or typing <kbd>C3C3</kbd>). Nothing moves, but the arrows under that piece rotate &mdash; often exactly what you need to open an escape or line up a strike next move.</li>
+    </ul>
+
+    <h4>Turns and capturing</h4>
+    <ul>
+      <li>A turn is <b>three moves</b> by default. You may split them among any of your pieces, or spend them all on one.</li>
+      <li>Moving onto an enemy piece captures it. You may never move onto your own piece.</li>
+      <li><b>Opening restriction:</b> until every <i>square</i> on your home row has had a piece leave it or land on it at least once, you may not wrap from your home row straight into the enemy's home row. It's whole-row, not per-piece — one untouched square locks wraparound for the entire row, even for pieces that have already moved elsewhere. Locked squares show a &#128274; badge; watch the move log for "wraparound unlocked." This stops a first-turn massacre. (Turn it off in Setup if you like.)</li>
+      <li><b>Escalation:</b> if 15 turns pass with no capture, moves per turn rise to four, then five, then six. It gets very hard to hide. The player who made the last capture is the first to enjoy the extra move.</li>
+    </ul>
+
+    <h4>A little strategy</h4>
+    <ul>
+      <li>Look at the square you are about to <i>leave</i>, not just where you land &mdash; you are handing that rotated square to whoever steps on it next.</li>
+      <li>A piece sitting on a square whose only arrow points into an enemy is in trouble. A piece on a square with four arrows is very free; one with a single arrow is nearly trapped.</li>
+      <li>Chaining two moves with one piece is powerful: move, and the vacated square's rotation may open a path back through.</li>
+    </ul>
+
+    <div class="actions"><button class="primary" id="btnCloseHelp">Got it</button></div>
+  </div>
+</div>
+
+<!-- ============ WIN ============ -->
+<div class="overlay" id="winbox" hidden>
+  <div class="modal win">
+    <h2>Game Over</h2>
+    <div class="big" id="winmsg">Player 1 Wins!</div>
+    <p id="winsub" style="color:var(--ink-dim)"></p>
+    <div class="actions" style="justify-content:center">
+      <button id="btnWinClose">View Board</button>
+      <button class="primary" id="btnWinNew">New Game</button>
+    </div>
+  </div>
+</div>
+
+<p class="credit">
+  Original game by Run Magazine, February 1987, for the Commodore&nbsp;128 (BASIC&nbsp;7.0 plus a machine-language arrow-rotation routine poked into the cassette buffer).
+  This port reimplements the listing's logic: 4-bit arrow masks (1&nbsp;up, 2&nbsp;right, 4&nbsp;down, 8&nbsp;left), clockwise bit rotation, wrap-around adjacency,
+  the home-row wrap lockout, and the capture-drought move escalation.
+</p>
+
+<script>
+"use strict";
+
+/* ---------------------------------------------------------------
+   Arrow bit masks, straight from the BASIC listing (lines 420-440):
+     1 = up, 2 = right, 4 = down, 8 = left
+   Clockwise rotation is a 4-bit rotate-left, which is what the
+   machine-language routine at $0B00 did.
+----------------------------------------------------------------*/
+const UP=1, RIGHT=2, DOWN=4, LEFT=8;
+const rotCW = v => ((v<<1)|(v>>3)) & 15;
+
+const cfg = { bd:5, nm:3, rr:1, wf:1, tx:15, ai:0 };
+
+let S = null;          // game state
+let sel = -1;          // selected square index
+let history = [];      // snapshots for undo (start of each turn)
+let busy = false;      // blocks input while the computer thinks
+let sound = true;
+
+/* ---------------- state ---------------- */
+
+function newState(){
+  const n = cfg.bd * cfg.bd;
+  const st = {
+    bd: cfg.bd,
+    nm: cfg.nm,             // moves per turn (grows on capture drought)
+    baseNm: cfg.nm,
+    arrows: new Int8Array(n),
+    occ:    new Int8Array(n),   // 0 empty, 1 player1, 2 player2
+    fm:     new Uint8Array(n),  // 1 = piece here has never moved
+    player: 1,
+    left: cfg.nm,           // moves remaining this turn
+    mc: 0,                  // turns since last capture
+    np: [cfg.bd, cfg.bd],
+    over: 0,
+    turnNo: 1,
+    lastFrom: -1, lastTo: -1
+  };
+  const B = cfg.bd;
+
+  // Lines 170-200: random mask 1..15, with the top row forced to
+  // carry a down-arrow and no up-arrow, and vice versa on the bottom.
+  for(let j=0;j<n;j++){
+    let m = Math.floor(Math.random()*17)+1;
+    if(m>15) m=15;
+    if(j < B)            m = (m & ~UP)   | DOWN;
+    if(j >= B*(B-1))     m = (m & ~DOWN) | UP;
+    st.arrows[j] = m;
+  }
+  // Lines 130-150: pieces on the home rows, all flagged unmoved.
+  for(let c=0;c<B;c++){
+    st.occ[c] = 1;               st.fm[c] = 1;
+    st.occ[B*(B-1)+c] = 2;       st.fm[B*(B-1)+c] = 1;
+  }
+  return st;
+}
+
+const clone = s => ({
+  ...s,
+  arrows:new Int8Array(s.arrows), occ:new Int8Array(s.occ),
+  fm:new Uint8Array(s.fm), np:s.np.slice()
+});
+
+const rowOf = (s,i) => Math.floor(i/s.bd);
+const colOf = (s,i) => i % s.bd;
+const idx   = (s,r,c) => r*s.bd + c;
+const name  = (s,i) => "ABCDEF"[rowOf(s,i)] + (colOf(s,i)+1);
+
+/* Direction bit from src to dst, honouring wrap-around. 0 if not adjacent. */
+function dirBetween(s,a,b){
+  const B=s.bd, r1=rowOf(s,a), c1=colOf(s,a), r2=rowOf(s,b), c2=colOf(s,b);
+  if(r1===r2 && c1!==c2){
+    if(c2===(c1+1)%B) return RIGHT;
+    if(c2===(c1-1+B)%B) return LEFT;
+  }
+  if(c1===c2 && r1!==r2){
+    if(r2===(r1+1)%B) return DOWN;
+    if(r2===(r1-1+B)%B) return UP;
+  }
+  return 0;
+}
+
+/* Does this player still have an unmoved piece on their home row?
+   (Lines 340-350 of the listing.) This is tracked per SQUARE, not per
+   piece: line 490 of the original clears FM(src) and FM(dst) on every
+   move, so a square counts as "resolved" once anything has moved
+   through it -- even a single piece shuttling back and forth across
+   the rest of the row leaves the other home squares still locking
+   the whole row. */
+function homeUnmoved(s,p){
+  const B=s.bd, start = (p===1) ? 0 : B*(B-1);
+  for(let j=start;j<start+B;j++) if(s.fm[j]) return true;
+  return false;
+}
+
+/* Names of home-row squares still blocking the wrap lockout for player p. */
+function unmovedHomeSquares(s,p){
+  const B=s.bd, start = (p===1) ? 0 : B*(B-1), out=[];
+  for(let j=start;j<start+B;j++) if(s.fm[j]) out.push(name(s,j));
+  return out;
+}
+
+/* Returns "" if legal, otherwise the reason it is not. */
+function legality(s,src,dst,p){
+  if(src<0||dst<0||src>=s.occ.length||dst>=s.occ.length) return "Square is off the board.";
+  if(s.occ[src] !== p) return "That is not one of your pieces.";
+  if(src === dst) return "";                       // spend a move in place (line 330)
+  if(s.occ[dst] === p) return "You cannot land on your own piece.";
+  const d = dirBetween(s,src,dst);
+  if(!d) return "Pieces move one square, up/down/left/right only.";
+  if(!(s.arrows[src] & d)) return "No arrow points that way from " + name(s,src) + ".";
+  if(cfg.wf && homeUnmoved(s,p)){
+    const r1=rowOf(s,src), r2=rowOf(s,dst), B=s.bd;
+    const wrapping = (p===1 && r1===0 && r2===B-1) || (p===2 && r1===B-1 && r2===0);
+    if(wrapping){
+      const still = unmovedHomeSquares(s,p);
+      return "No wrapping into the enemy home row yet — " + still.join(", ") +
+             (still.length>1 ? " haven't" : " hasn't") + " moved yet.";
+    }
+  }
+  return "";
+}
+
+function legalDests(s,src){
+  const out=[];
+  if(s.occ[src] !== s.player) return out;
+  out.push(src);
+  const B=s.bd, r=rowOf(s,src), c=colOf(s,src);
+  const cands=[idx(s,(r+B-1)%B,c), idx(s,r,(c+1)%B), idx(s,(r+1)%B,c), idx(s,r,(c+B-1)%B)];
+  for(const d of cands) if(d!==src && !legality(s,src,d,s.player)) out.push(d);
+  return out;
+}
+
+/* Apply a legal move. Mutates s. Returns {captured:bool}. */
+function applyMove(s,src,dst){
+  let captured=false;
+  const p=s.player, foe=3-p;
+  if(s.occ[dst]===foe){                       // lines 460-470
+    captured=true;
+    s.np[foe-1]--;
+    s.mc=0;
+    if(s.np[foe-1]===0) s.over=p;
+  }
+  s.fm[src]=0; s.fm[dst]=0;                   // line 490
+  if(src!==dst){ s.occ[dst]=s.occ[src]; s.occ[src]=0; }
+  // Line 500-520: the vacated square twiddles, even on a pass move.
+  if(cfg.rr){
+    const times = (cfg.rr===4) ? Math.floor(Math.random()*4)+1 : 1;
+    for(let k=0;k<times;k++) s.arrows[src]=rotCW(s.arrows[src]);
+  }
+  s.lastFrom=src; s.lastTo=dst;
+  s.left--;
+  return {captured};
+}
+
+/* End of turn: hand over, and escalate moves on a capture drought (line 310). */
+function endTurn(s){
+  s.player = 3 - s.player;
+  s.turnNo++;
+  s.mc++;
+  let escalated=false;
+  if(s.mc > cfg.tx && s.nm < 6){ s.nm++; s.mc=0; escalated=true; }
+  s.left = s.nm;
+  return escalated;
+}
+
+/* ---------------- rendering ---------------- */
+
+const $ = id => document.getElementById(id);
+const boardEl = $("board");
+
+function arrowSVG(mask){
+  const tri=(pts,cls)=>`<polygon points="${pts}" class="arrow ${cls}"/>`;
+  let g="";
+  if(mask&UP)    g+=tri("50,6 62,24 38,24");
+  if(mask&DOWN)  g+=tri("50,94 62,76 38,76");
+  if(mask&LEFT)  g+=tri("6,50 24,38 24,62");
+  if(mask&RIGHT) g+=tri("94,50 76,38 76,62");
+  return `<svg viewBox="0 0 100 100" style="position:absolute;inset:0;width:100%;height:100%">${g}</svg>`;
+}
+
+function render(){
+  const s=S, B=s.bd;
+  const cs = Math.max(52, Math.min(78, Math.floor(400/B)));
+  boardEl.style.setProperty("--cs", cs+"px");
+
+  const dests = sel>=0 ? legalDests(s,sel) : [];
+  let html = '<div class="boardrow"><div class="lbl row"></div>';
+  for(let c=0;c<B;c++) html += `<div class="lbl">${c+1}</div>`;
+  html += '<div class="lbl row"></div></div>';
+
+  for(let r=0;r<B;r++){
+    html += `<div class="boardrow"><div class="lbl row">${"ABCDEF"[r]}</div><div class="boardgrid" style="grid-template-columns:repeat(1,auto)">`;
+    html += '<div style="display:flex">';
+    for(let c=0;c<B;c++){
+      const i=idx(s,r,c);
+      let cls="cell";
+      if(i===sel) cls+=" sel";
+      else if(dests.includes(i)) cls += (s.occ[i] && s.occ[i]!==s.player) ? " cap" : " dest";
+      if(i===s.lastFrom) cls+=" lastfrom";
+      if(sel<0 && s.occ[i]===s.player) cls+=" mine";
+      let title = name(s,i);
+      const homeOwner = (r===0) ? 1 : (r===B-1 ? 2 : 0);
+      if(cfg.wf && homeOwner && s.fm[i]){
+        cls += " locked locked-p"+homeOwner;
+        title += " — hasn't moved yet; blocks Player "+homeOwner+"'s wraparound until it does";
+      }
+      let inner = arrowSVG(s.arrows[i]);
+      if(cls.includes("locked")) inner += `<div class="lockbadge" title="blocks wraparound">&#128274;</div>`;
+      if(s.occ[i]) inner += `<div class="piece ${s.occ[i]===1?"p1":"p2"}"></div>`;
+      html += `<div class="${cls}" data-i="${i}" title="${title}">${inner}</div>`;
+    }
+    html += `</div></div><div class="lbl row">${"ABCDEF"[r]}</div></div>`;
+  }
+  html += '<div class="boardrow"><div class="lbl row"></div>';
+  for(let c=0;c<B;c++) html += `<div class="lbl">${c+1}</div>`;
+  html += '<div class="lbl row"></div></div>';
+  boardEl.innerHTML = html;
+  boardEl.classList.toggle("selecting", sel>=0);
+
+  // status
+  $("turnchip").className = "chip p"+s.player;
+  $("turnname").textContent = "Player "+s.player + (cfg.ai && s.player===2 ? " (CPU)" : "");
+  $("movesleft").textContent = s.left + " / " + s.nm;
+  $("np1").textContent = s.np[0];
+  $("np2").textContent = s.np[1];
+  $("mc").textContent = s.mc;
+  let pips="";
+  for(let k=0;k<s.nm;k++) pips += `<div class="pip${k<s.left?"":" spent"}"></div>`;
+  $("pips").innerHTML = pips;
+}
+
+function log(html,cls){
+  const d=document.createElement("div");
+  if(cls) d.className=cls;
+  d.innerHTML=html;
+  $("log").appendChild(d);
+  $("log").scrollTop = 1e6;
+}
+function say(text,bad){
+  const m=$("msg");
+  m.textContent = text||"";
+  m.className = "msg";
+  if(bad){ void m.offsetWidth; m.classList.add("bad"); }  // reflow so the pop replays every time
+}
+
+/* ---------------- audio ---------------- */
+let ac=null;
+function beep(freq,dur,type){
+  if(!sound) return;
+  try{
+    ac = ac || new (window.AudioContext||window.webkitAudioContext)();
+    const o=ac.createOscillator(), g=ac.createGain();
+    o.type=type||"square"; o.frequency.value=freq;
+    g.gain.setValueAtTime(.06,ac.currentTime);
+    g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+dur);
+    o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime+dur);
+  }catch(e){}
+}
+const sndMove=()=>beep(520,.07);
+const sndTwiddle=()=>beep(880,.05,"triangle");
+const sndCapture=()=>{beep(180,.18,"sawtooth"); setTimeout(()=>beep(120,.22,"sawtooth"),90);};
+const sndBad=()=>beep(110,.15,"sawtooth");
+const sndWin=()=>[523,659,784,1046].forEach((f,k)=>setTimeout(()=>beep(f,.22,"triangle"),k*130));
+
+/* ---------------- move execution ---------------- */
+
+function doMove(src,dst){
+  const why = legality(S,src,dst,S.player);
+  if(why){ say(why,true); sndBad(); return false; }
+
+  const s=S, p=s.player, from=name(s,src), to=name(s,dst);
+  const wasLocked1 = cfg.wf && homeUnmoved(s,1), wasLocked2 = cfg.wf && homeUnmoved(s,2);
+  const res = applyMove(s,src,dst);
+  sel=-1;
+
+  if(src===dst)      log(`<b>P${p}</b> ${from} twiddles in place`);
+  else if(res.captured) log(`<b>P${p}</b> ${from}&rarr;${to} <span class="cap">captures!</span>`,"cap");
+  else               log(`<b>P${p}</b> ${from}&rarr;${to}`);
+
+  if(wasLocked1 && !homeUnmoved(s,1)) log(`<b>&#128275;</b> Player 1's home row is fully mobilized — wraparound unlocked!`);
+  if(wasLocked2 && !homeUnmoved(s,2)) log(`<b>&#128275;</b> Player 2's home row is fully mobilized — wraparound unlocked!`);
+
+  if(res.captured) sndCapture(); else { sndMove(); if(cfg.rr) setTimeout(sndTwiddle,70); }
+  say(res.captured ? "Capture!" : "");
+
+  render();
+  const cell = boardEl.querySelector(`[data-i="${dst}"]`);
+  if(cell) cell.classList.add("flash");
+
+  if(s.over){ finish(); return true; }
+
+  if(s.left<=0){
+    const esc = endTurn(s);
+    history.push(clone(s));
+    if(esc){
+      log(`<b>&mdash;</b> ${cfg.tx} turns without a capture: moves per turn is now <b>${s.nm}</b>`);
+      say("Moves per turn is now "+s.nm+"!");
+      beep(300,.3,"triangle");
+    }
+    render();
+    maybeAI();
+  }
+  return true;
+}
+
+function finish(){
+  const w=S.over;
+  $("winmsg").textContent = "Player "+w+" Wins!";
+  $("winmsg").style.color = w===1 ? "var(--red)" : "var(--blue)";
+  $("winsub").textContent = `All of Player ${3-w}'s pieces were captured on turn ${S.turnNo}.`;
+  log(`<b>&#9733; Player ${w} wins!</b>`);
+  $("winbox").hidden=false;
+  sndWin();
+}
+
+/* ---------------- computer opponent ---------------- */
+
+function allMoves(s){
+  const out=[];
+  for(let i=0;i<s.occ.length;i++){
+    if(s.occ[i]!==s.player) continue;
+    const B=s.bd, r=rowOf(s,i), c=colOf(s,i);
+    const cands=[i, idx(s,(r+B-1)%B,c), idx(s,r,(c+1)%B), idx(s,(r+1)%B,c), idx(s,r,(c+B-1)%B)];
+    for(const d of cands) if(!legality(s,i,d,s.player)) out.push([i,d]);
+  }
+  return out;
+}
+
+/* How many pieces of `victim` can `attacker` reach in one move right now? */
+function threats(s,attacker){
+  const t=clone(s); t.player=attacker;
+  let n=0;
+  for(const [a,b] of allMoves(t)) if(t.occ[b] === 3-attacker) n++;
+  return n;
+}
+
+function scoreMove(s,src,dst){
+  const me=s.player, foe=3-me;
+  const t=clone(s);
+  const cap = t.occ[dst]===foe;
+  applyMove(t,src,dst);
+  if(t.over===me) return 1e6;
+  let sc = cap ? 1000 : 0;
+  sc -= 22 * threats(t,foe);       // don't hang pieces
+  sc +=  6 * threats(t,me);        // keep pressure on
+  if(src===dst) sc -= 4;           // passing is fine, but not free
+  sc += Math.random()*3;
+  return sc;
+}
+
+function maybeAI(){
+  if(!cfg.ai || S.player!==2 || S.over) return;
+  busy=true; say("Computer is thinking…");
+  setTimeout(aiStep, 420);
+}
+function aiStep(){
+  if(S.over || S.player!==2){ busy=false; return; }
+  const moves = allMoves(S);
+  let best=null, bestScore=-Infinity;
+  for(const [a,b] of moves){
+    const sc = scoreMove(S,a,b);
+    if(sc>bestScore){ bestScore=sc; best=[a,b]; }
+  }
+  if(!best){ busy=false; return; }
+  const wasPlayer = S.player;
+  doMove(best[0],best[1]);
+  if(S.over){ busy=false; return; }
+  if(S.player===wasPlayer) setTimeout(aiStep, 420);   // still our turn
+  else busy=false;
+}
+
+/* ---------------- input ---------------- */
+
+boardEl.addEventListener("click", e=>{
+  if(busy || !S || S.over) return;
+  const cell = e.target.closest(".cell");
+  if(!cell) return;
+  const i = +cell.dataset.i;
+
+  if(sel===-1){
+    if(S.occ[i]!==S.player){
+      say(S.occ[i] ? "That is your opponent's piece." : "Empty square — pick one of your pieces.", true);
+      return;
+    }
+    sel=i; say("Selected "+name(S,i)+" — click a destination (or "+name(S,i)+" again to twiddle in place).");
+    render();
+    return;
+  }
+  // Clicking the selected square again spends a move in place (a "twiddle").
+  const src=sel;
+  if(!legalDests(S,src).includes(i)){
+    if(S.occ[i]===S.player){ sel=i; say("Selected "+name(S,i)); render(); return; }
+    say(legality(S,src,i,S.player) || "Illegal move.", true); sndBad();
+    cell.classList.remove("reject"); void cell.offsetWidth; cell.classList.add("reject");
+    return;
+  }
+  doMove(src,i);
+});
+
+$("entry").addEventListener("keydown", e=>{
+  if(e.key!=="Enter") return;
+  if(busy||S.over) return;
+  const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,"");
+  e.target.value="";
+  const m = v.match(/^([A-F])([1-6])([A-F])([1-6])$/);
+  if(!m){ say("Type a move like A2B2 (from-square then to-square).",true); sndBad(); return; }
+  const B=S.bd;
+  const rr1="ABCDEF".indexOf(m[1]), cc1=+m[2]-1, rr2="ABCDEF".indexOf(m[3]), cc2=+m[4]-1;
+  if(rr1>=B||cc1>=B||rr2>=B||cc2>=B){ say("That square is off this "+B+"×"+B+" board.",true); sndBad(); return; }
+  sel=-1;
+  doMove(idx(S,rr1,cc1), idx(S,rr2,cc2));
+});
+
+document.addEventListener("keydown", e=>{
+  if(e.key==="Escape"){
+    if(!$("help").hidden){ $("help").hidden=true; return; }
+    if(sel>=0){ sel=-1; say(""); render(); }
+  }
+  if(e.key==="?" && document.activeElement!==$("entry")) $("help").hidden=false;
+});
+
+/* ---------------- buttons ---------------- */
+
+$("btnHelp").onclick = ()=> $("help").hidden=false;
+$("btnSetupHelp").onclick = ()=> $("help").hidden=false;
+$("btnCloseHelp").onclick = ()=> $("help").hidden=true;
+$("help").onclick = e=>{ if(e.target.id==="help") $("help").hidden=true; };
+
+$("btnNew").onclick = ()=>{ $("setup").hidden=false; };
+$("btnWinNew").onclick = ()=>{ $("winbox").hidden=true; $("setup").hidden=false; };
+$("btnWinClose").onclick = ()=>{ $("winbox").hidden=true; };
+
+$("btnSound").onclick = e=>{ sound=!sound; e.target.textContent = "Sound: "+(sound?"On":"Off"); };
+
+$("btnUndo").onclick = ()=>{
+  if(busy) return;
+  // Undo to the start of the previous turn owned by a human.
+  let steps = cfg.ai ? 2 : 1;
+  while(steps-- > 0 && history.length>1) history.pop();
+  S = clone(history[history.length-1]);
+  sel=-1; $("winbox").hidden=true;
+  log("<b>&mdash;</b> undo");
+  say("Rolled back to the start of Player "+S.player+"'s turn.");
+  render();
+};
+
+$("btnStart").onclick = ()=>{
+  cfg.bd = +$("optBd").value;
+  cfg.nm = +$("optNm").value;
+  cfg.rr = +$("optRr").value;
+  cfg.wf = +$("optWf").value;
+  cfg.tx = +$("optTx").value;
+  cfg.ai = +$("optAi").value;
+  $("setup").hidden=true;
+  startGame();
+};
+
+function startGame(){
+  S = newState();
+  sel=-1; busy=false;
+  history=[clone(S)];
+  $("log").innerHTML="";
+  log(`<b>&mdash;</b> new ${cfg.bd}&times;${cfg.bd} game, ${cfg.nm} moves per turn`);
+  say("Player 1 to move.");
+  render();
+  $("entry").focus();
+}
+
+// Draw a board behind the setup dialog so there's something to look at.
+S = newState();
+render();
+</script>
+</body>
+</html>
