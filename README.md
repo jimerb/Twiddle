@@ -19,7 +19,7 @@ Then open `twiddle.html` in your browser.
 
 ## The game
 
-Twiddle is played on a square grid (3×3 up to 6×6). Player 1's pieces (red squares) start on the top row; Player 2's pieces (blue diamonds) start on the bottom row. The goal is simple: capture every one of your opponent's pieces.
+Twiddle is played on a square grid (3×3 up to 6×6). Player 1's pieces (squares) start on the top row; Player 2's pieces (diamonds) start on the bottom row. The goal is simple: capture every one of your opponent's pieces.
 
 Every square on the board carries one to four arrows that determine the only directions a piece sitting there may move — up, down, left, or right, never diagonally. Moving off an edge wraps around to the opposite side if the arrows allow it.
 
@@ -27,17 +27,18 @@ The twist: **when a piece leaves a square, that square's arrows rotate 90° cloc
 
 A turn is three moves (configurable), split however you like among your pieces. If 15 turns pass with no capture, the number of moves per turn increases, making it progressively harder to stay out of reach.
 
-Full rules, strategy notes, and an explanation of the more subtle mechanics (like the home-row wraparound lockout) are built into the game itself — click the **? How to Play** button.
+Full rules, strategy notes, and an explanation of the more subtle mechanics (like the home-row wraparound lockout) are built into the game itself — click the **How to play** button.
 
 ## Features in this port
 
 - Faithful reimplementation of the original BASIC logic: arrow bitmasks, clockwise rotation, wrap-around adjacency, the home-row wraparound lockout, and the capture-drought move escalation
-- Click-to-move or type moves like the original (`A2B2`), with legal destinations and captures highlighted on the board
-- Visual cues for mechanics the original left to the player to infer: hovering/selecting a piece glows and isolates its own square's arrows from the rest of the board, and a 🔒 badge marks home-row squares that still block wraparound (with a log message when a row fully unlocks)
+- Tap-to-move, with legal destinations and captures highlighted on the board
+- Visual cues for mechanics the original left to the player to infer: selecting a piece glows and isolates its own square's arrows from the rest of the board, and a lock badge marks home-row squares that still block wraparound (with a log message when a row fully unlocks)
 - Full game-setup screen exposing every parameter the original article told you to hand-edit into the BASIC source (board size, moves per turn, arrow rotation mode, wraparound rule, capture-drought threshold)
 - Optional computer opponent (simple heuristic — takes free captures, avoids hanging pieces) for solo play, or hot-seat for two players at one keyboard
-- Move log, undo, and sound effects
-- Everything lives in a single self-contained HTML file — open it locally, no install required
+- Four themes (Classic '87, Walnut, Neon, Slate), move log, undo, move animations, and sound effects
+- Responsive: side-by-side on a wide screen, stacked on a phone
+- One plain HTML file with no build step and no libraries — open it locally and it runs. It pulls two web fonts from Google Fonts when online, and falls back to system fonts when not.
 
 ## Credits
 
