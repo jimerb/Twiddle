@@ -1,5 +1,9 @@
 # Twiddle
 
+If you have a Chatgpt account you can play online here:
+https://twiddle-game.jimerb.chatgpt.site
+
+
 A browser port of **Twiddle**, a two-player strategy game originally published as a type-in BASIC listing for the Commodore 128 in *Run Magazine*, February 1987.
 
 Play it by opening [`twiddle.html`](twiddle.html) in any modern browser — no build step, no server, no dependencies.
